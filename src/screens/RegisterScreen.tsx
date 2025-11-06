@@ -33,6 +33,9 @@ export default function RegisterScreen({ navigation }: any) {
       <TouchableOpacity style={styles.btn} onPress={handleRegister}>
         <Text style={styles.btnText}>Register</Text>
       </TouchableOpacity>
+        <TouchableOpacity onPress={() => navigation.navigate("Login" as never)}>
+            <Text style={styles.linkText}>Have an account? Login</Text>
+        </TouchableOpacity>
     </View>
   );
 }
@@ -42,4 +45,5 @@ const styles = StyleSheet.create({
   input: { borderWidth: 1, borderColor: "#aaa", borderRadius: 5, padding: 10, marginBottom: 10 },
   btn: { backgroundColor: "#007AFF", padding: 12, borderRadius: 5 },
   btnText: { color: "white", textAlign: "center", fontWeight: "bold" },
+  linkText: { color: "#007AFF", marginTop: 8, textAlign: "center" },
 });

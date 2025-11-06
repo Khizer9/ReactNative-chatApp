@@ -13,11 +13,15 @@ import {
 import {
   addDoc,
   collection,
+  getDoc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
+  where,
 } from "firebase/firestore";
+import { writeBatch, doc } from "firebase/firestore";
 import { db, auth } from "../config/firebaseConfig";
 import { useRoute } from "@react-navigation/native";
 
@@ -59,6 +63,15 @@ useEffect(() => {
     }));
     setMessages(allMessages);
 
+    const batch = writeBatch(db);
+    snapshot.docs.forEach((d) => {
+    const data = d.data();
+    if (data.userEmail !== auth.currentUser?.email && !data.seen) {
+        batch.update(d.ref, { seen: true });
+    }
+    });
+    batch.commit();
+
     // auto-scroll to latest message
     setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 200);
   });
@@ -66,22 +79,78 @@ useEffect(() => {
   return unsubscribe;
 }, [chatId]);
 
-  // 📤 Send message
-  const sendMessage = async () => {
-    if (!message.trim() || !chatId) return;
-    const currentUser = auth.currentUser;
+//   // 📤 Send message
+//   const sendMessage = async () => {
+//     if (!message.trim() || !chatId) return;
+//     const currentUser = auth.currentUser;
 
-    await addDoc(collection(db, "chats", chatId, "messages"), {
-      text: message.trim(),
-      createdAt: serverTimestamp(),
-      userEmail: currentUser?.email,
-    });
+//     await addDoc(collection(db, "chats", chatId, "messages"), {
+//       text: message.trim(),
+//       createdAt: serverTimestamp(),
+//       userEmail: currentUser?.email,
+//       seen: false,
+//     });
 
-    setMessage("");
-    Keyboard.dismiss();
+//     setMessage("");
+//     Keyboard.dismiss();
 
-    setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 200);
-  };
+//     setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 200);
+//   };
+
+// 📤 Send message
+const sendMessage = async () => {
+  if (!message.trim() || !chatId) return;
+  const currentUser = auth.currentUser;
+  const normalizedReceiverEmail = receiverEmail?.trim().toLowerCase();
+
+  // 1️⃣ Save message in Firestore
+  await addDoc(collection(db, "chats", chatId, "messages"), {
+    text: message.trim(),
+    createdAt: serverTimestamp(),
+    userEmail: currentUser?.email,
+    seen: false,
+  });
+
+  // 2️⃣ Get receiver's push token from Firestore
+  if (normalizedReceiverEmail) {
+    const receiverRef = doc(db, "users", normalizedReceiverEmail);
+    const receiverSnap = await getDoc(receiverRef);
+
+    if (receiverSnap.exists()) {
+      const receiverToken = receiverSnap.data().expoPushToken;
+      console.log("📩 Sending push to:", receiverToken);
+
+      // 3️⃣ Send push notification via Expo
+      if (receiverToken) {
+        const res = await fetch("https://exp.host/--/api/v2/push/send", {
+          method: "POST",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            to: receiverToken,
+            sound: "default",
+            title: currentUser?.email || "New Message",
+            body: message.trim(),
+          }),
+        });
+        const data = await res.json();
+        console.log("Expo push response:", data);
+      } else {
+        console.log("⚠️ Receiver has no push token saved");
+      }
+    } else {
+      console.log("⚠️ No Firestore doc found for:", normalizedReceiverEmail);
+    }
+  }
+
+  // 4️⃣ Clear input + scroll to bottom
+  setMessage("");
+  Keyboard.dismiss();
+  setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 200);
+};
+
 
   return (
     <KeyboardAvoidingView

@@ -2,26 +2,59 @@
 import React, { useState } from "react";
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert } from "react-native";
 import { signInWithEmailAndPassword } from "firebase/auth";
-import { auth } from "../config/firebaseConfig";
+import { auth, db } from "../config/firebaseConfig";
 import { useNavigation } from "@react-navigation/native";
+import { doc, setDoc } from "firebase/firestore";
+import * as Notifications from "expo-notifications";
 
 export default function LoginScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const navigation = useNavigation();
 
-  const handleLogin = async () => {
-    if (!email || !password) {
-      Alert.alert("Error", "Please fill in all fields");
+const handleLogin = async () => {
+  if (!email || !password) {
+    Alert.alert("Error", "Please fill in all fields");
+    return;
+  }
+
+  try {
+    // 🔐 Sign in the user
+    const userCredential = await signInWithEmailAndPassword(auth, email, password);
+    const currentUser = userCredential.user;
+
+    // ✅ Make sure the user has an email before proceeding
+    if (!currentUser.email) {
+      Alert.alert("Error", "User email not found");
       return;
     }
-    try {
-      await signInWithEmailAndPassword(auth, email, password);
-      Alert.alert("Login Success", "Welcome back!");
-    } catch (error: any) {
-      Alert.alert("Login Failed", error.message);
+
+    // 🔔 Request permissions for notifications
+    const { status } = await Notifications.requestPermissionsAsync();
+    if (status !== "granted") {
+      Alert.alert("Permission Denied", "Enable notifications to receive alerts.");
+      return;
     }
-  };
+
+    // 📱 Get Expo push token
+    const tokenData = await Notifications.getExpoPushTokenAsync();
+    const expoPushToken = tokenData.data;
+
+    // 💾 Save token to Firestore
+    await setDoc(
+      doc(db, "users", currentUser.email), // now TypeScript is happy ✅
+      {
+        email: currentUser.email,
+        expoPushToken,
+      },
+      { merge: true }
+    );
+
+    Alert.alert("Login Success", "Welcome back!");
+  } catch (error: any) {
+    Alert.alert("Login Failed", error.message);
+  }
+};
 
   return (
     <View style={styles.container}>
